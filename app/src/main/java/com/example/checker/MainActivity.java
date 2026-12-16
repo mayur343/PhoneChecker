@@ -1,13 +1,17 @@
 package com.example.checker;
 
+import android.Manifest;
 import android.app.*;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
 import android.os.*;
+import android.provider.ContactsContract;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
@@ -29,8 +33,33 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("data", MODE_PRIVATE);
-        banned = new TreeSet<>(prefs.getStringSet("banned",
-                new HashSet<>(Arrays.asList("WhatsApp", "Snapchat", "Telegram"))));
+        banned = new TreeSet<>(prefs.getStringSet("banned", new HashSet<>(Arrays.asList(
+                // Messaging
+                "WeChat", "QQ", "Kik", "ooVoo", "Nimbuzz", "Helo", "Qzone", "ShareChat",
+                "Viber", "Line", "IMO", "Snow", "ToTok", "Hike",
+                // Social
+                "Facebook", "Snapchat", "Instagram", "Tumblr", "Reddit",
+                // Dating
+                "Tinder", "TrulyMadly", "Happn", "Aisle", "Coffee Meets Bagel", "Woo",
+                "OkCupid", "Hinge", "Badoo", "Azar", "Bumble", "Tantan", "Elite Singles", "Tagged",
+                // File sharing
+                "ShareIt", "Xender", "Zapya",
+                // Video
+                "TikTok", "Likee", "Samosa", "Kwai", "LiveMe", "BigoLive", "Zoom",
+                "Fast Films", "VMate", "Uplive", "Vigo Video",
+                // Shopping
+                "Club Factory", "AliExpress", "Chinabrands", "Gearbest", "Banggood",
+                "MiniInTheBox", "TinyDeal", "DHgate", "LightInTheBox", "DX", "EricDress",
+                "Zaful", "Tbdress", "Modlily", "Rosegal", "Shein", "Romwe",
+                // Games
+                "PUBG", "NONO Live", "Clash of Kings", "Mobile Legends",
+                // Utility
+                "CamScanner", "Beauty Plus", "Truecaller", "360 Security",
+                // Browser & News
+                "UC Browser", "UC Browser Mini", "News Dog", "Daily Hunt",
+                // Other
+                "Yelp", "Vokal", "Hungama", "Songs.pk"
+        ))));
         FrameLayout root = new FrameLayout(this);
         root.addView(new Rain(this));
         scroll = new ScrollView(this);
@@ -102,6 +131,7 @@ public class MainActivity extends Activity {
                 + prefs.getString("last", "--"), DIM);
         button("// BANNED LIST", this::listScreen);
         button("// SCAN LOG", this::logScreen);
+        button("// CONTACT SCAN", this::contactScanStart);
     }
 
     private void listScreen() {
@@ -119,13 +149,60 @@ public class MainActivity extends Activity {
             if (!n.isEmpty()) banned.add(n);
             saveList();
         });
-        button("- REMOVE", () -> {
+        button("- REMOVE", () -> askPin(() -> {
             String n = name.getText().toString().trim();
             banned.removeIf(x -> x.equalsIgnoreCase(n));
             saveList();
-        });
+        }));
         panel("> banned_list:\n  " + TextUtils.join("\n  ", banned), DIM);
+        button("// CHANGE PASSWORD", this::changePin);
         button("// BACK", this::home);
+    }
+
+    /** Asks for the 4-digit PIN before a remove/delete action. Default PIN: 0101. */
+    private void askPin(Runnable onCorrect) {
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        input.setHint("PIN");
+        input.setTextColor(G);
+        new AlertDialog.Builder(this)
+                .setTitle("Password chahiye")
+                .setMessage("Remove/delete ke liye PIN likhein")
+                .setView(input)
+                .setPositiveButton("OK", (d, w) -> {
+                    String entered = input.getText().toString().trim();
+                    String real = prefs.getString("pin", "0101");
+                    if (entered.equals(real)) {
+                        onCorrect.run();
+                    } else {
+                        Toast.makeText(this, "Galat PIN", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void changePin() {
+        askPin(() -> {
+            final EditText input = new EditText(this);
+            input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            input.setHint("Naya 4-digit PIN");
+            input.setTextColor(G);
+            new AlertDialog.Builder(this)
+                    .setTitle("Naya password likhein")
+                    .setView(input)
+                    .setPositiveButton("Save", (d, w) -> {
+                        String np = input.getText().toString().trim();
+                        if (np.length() >= 4) {
+                            prefs.edit().putString("pin", np).apply();
+                            Toast.makeText(this, "Password badal gaya", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(this, "Kam se kam 4 digit likhein", Toast.LENGTH_SHORT).show();
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
     }
 
     private void saveList() {
@@ -137,11 +214,119 @@ public class MainActivity extends Activity {
         clear();
         header();
         panel("> scan_log:\n\n" + prefs.getString("log", "(khali hai)"), DIM);
-        button("// CLEAR LOG", () -> {
+        button("// CLEAR LOG", () -> askPin(() -> {
             prefs.edit().remove("log").apply();
             logScreen();
-        });
+        }));
         button("// BACK", this::home);
+    }
+
+    // ---------- contact rank-name scan ----------
+
+    /** Rank abbreviations/words that must not appear as a contact's saved name.
+     *  Sorted longest-first so "NB SUB" matches before "SUB". */
+    private static final String[] RANK_TOKENS;
+    static {
+        String[] raw = {
+                // Army officers
+                "FIELD MARSHAL", "GEN", "LT GEN", "MAJ GEN", "BRIG", "COL", "LT COL",
+                "MAJ", "CAPT", "LT",
+                // JCOs
+                "SUBEDAR MAJOR", "RISALDAR MAJOR", "SUB MAJ", "RIS MAJ",
+                "NAIB SUBEDAR", "NAIB RISALDAR", "NB SUB", "NB RIS",
+                "SUBEDAR", "RISALDAR", "SUB", "RIS",
+                // NCOs / other ranks
+                "HAVILDAR", "HAV(L)", "HAV", "NAIK", "NK(L)", "NK",
+                "LANCE NAIK", "L/NK", "LNK",
+                "LANCE HAVILDAR", "LHAV(L)", "L HAV", "LHAV",
+                "SEPOY", "SEP",
+                // Corps-specific other ranks
+                "GUNNER", "GNR", "SAPPER", "SPR", "SIGNALMAN", "SIGMN",
+                "CRAFTSMAN", "CFN", "RIFLEMAN", "RFN", "GUARDSMAN", "GDSM",
+                "TROOPER", "TPR", "SOWAR", "SWR",
+                // Paramilitary / CAPF
+                "DIRECTOR GENERAL", "ADDL DG", "DG",
+                "INSPECTOR GENERAL", "DEPUTY INSPECTOR GENERAL", "DIG", "IG",
+                "COMMANDANT", "COMDT", "DY COMDT",
+                "ASSISTANT COMMANDANT", "AC",
+                "ASSISTANT SUB INSPECTOR", "ASI",
+                "SUB INSPECTOR", "SI",
+                "INSPECTOR", "INSP",
+                "HEAD CONSTABLE", "HC", "CONSTABLE", "CT"
+        };
+        Arrays.sort(raw, (a, b) -> b.length() - a.length());
+        RANK_TOKENS = raw;
+    }
+
+    private String matchRank(String name) {
+        if (name == null) return null;
+        String up = name.trim().toUpperCase(Locale.US);
+        for (String tok : RANK_TOKENS) {
+            if (up.equals(tok) || up.startsWith(tok + " ") || up.startsWith(tok + ".")) return tok;
+        }
+        return null;
+    }
+
+    private void contactScanStart() {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 2);
+        } else {
+            contactScanRun();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == 2) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+                contactScanRun();
+            } else {
+                Toast.makeText(this, "Contacts permission ke bina scan nahi ho sakta", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void contactScanRun() {
+        clear();
+        header();
+        add(label("SCANNING CONTACTS...", 18, WHITE), -2);
+
+        int total = 0;
+        List<String[]> matches = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Cursor cur = getContentResolver().query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER},
+                null, null, null);
+        if (cur != null) {
+            while (cur.moveToNext()) {
+                String name = cur.getString(0);
+                String number = cur.getString(1);
+                if (name == null) continue;
+                String key = name + "|" + number;
+                if (seen.contains(key)) continue;
+                seen.add(key);
+                total++;
+                String tok = matchRank(name);
+                if (tok != null) matches.add(new String[]{name, number == null ? "" : number, tok});
+            }
+            cur.close();
+        }
+
+        boolean bad = !matches.isEmpty();
+        int color = bad ? RED : G;
+        add(new Hex(this, color, bad ? "!" : "OK"), 170);
+        add(label(bad ? "NAMING VIOLATION" : "ALL CLEAR", 16, WHITE), -2);
+        add(label(bad ? "RANK NAME FOUND" : "NO RANK NAMES", 26, color), -2);
+        gap(8);
+        StringBuilder s = new StringBuilder("> contacts checked : " + total
+                + "\n> rank-named       : " + matches.size());
+        for (String[] m : matches) s.append("\n  [x] ").append(m[0]).append("  (").append(m[2]).append(")");
+        panel(s.toString(), color);
+        button("// SCAN AGAIN", this::contactScanStart);
+        button("// HOME", this::home);
     }
 
     private void scan() {
@@ -162,8 +347,9 @@ public class MainActivity extends Activity {
         for (ApplicationInfo app : pm.getInstalledApplications(0)) {
             String n = pm.getApplicationLabel(app).toString();
             names.add(n);
+            String low = n.toLowerCase(Locale.US);
             for (String x : banned) {
-                if (n.equalsIgnoreCase(x)) {
+                if (low.contains(x.toLowerCase(Locale.US))) {
                     found.add(n);
                     break;
                 }
@@ -280,6 +466,54 @@ public class MainActivity extends Activity {
     private void button(String s, Runnable action) {
         TextView t = label(s, 17, G);
         t.setBackground(new Cut(G, PANEL));
+        t.setPadding(0, dp(15), 0, dp(15));
+        t.setClickable(true);
+        t.setFocusable(true);
+        t.setOnClickListener(v -> action.run());
+        add(t, -2);
+        gap(12);
+    }
+
+    // ---------- drawings ----------
+
+    static class Cut extends Drawable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int edge, fill;
+
+        Cut(int edge, int fill) {
+            this.edge = edge;
+            this.fill = fill;
+        }
+
+        @Override
+        public void draw(Canvas c) {
+            RectF r = new RectF(getBounds());
+            r.inset(3, 3);
+            float k = Math.min(30, r.height() / 3);
+            Path path = new Path();
+            path.moveTo(r.left + k, r.top);
+            path.lineTo(r.right, r.top);
+            path.lineTo(r.right, r.bottom - k);
+            path.lineTo(r.right - k, r.bottom);
+            path.lineTo(r.left, r.bottom);
+            path.lineTo(r.left, r.top + k);
+            path.close();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(fill);
+            c.drawPath(path, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(4);
+            p.setColor(edge);
+            c.drawPath(path, p);
+        }
+
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(ColorFilter f) { }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    static class Rain extends View {
+        private final Paint p = new Paint(Pa    t.setBackground(new Cut(G, PANEL));
         t.setPadding(0, dp(15), 0, dp(15));
         t.setClickable(true);
         t.setFocusable(true);
