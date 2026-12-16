@@ -513,54 +513,6 @@ public class MainActivity extends Activity {
     }
 
     static class Rain extends View {
-        private final Paint p = new Paint(Pa    t.setBackground(new Cut(G, PANEL));
-        t.setPadding(0, dp(15), 0, dp(15));
-        t.setClickable(true);
-        t.setFocusable(true);
-        t.setOnClickListener(v -> action.run());
-        add(t, -2);
-        gap(12);
-    }
-
-    // ---------- drawings ----------
-
-    static class Cut extends Drawable {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final int edge, fill;
-
-        Cut(int edge, int fill) {
-            this.edge = edge;
-            this.fill = fill;
-        }
-
-        @Override
-        public void draw(Canvas c) {
-            RectF r = new RectF(getBounds());
-            r.inset(3, 3);
-            float k = Math.min(30, r.height() / 3);
-            Path path = new Path();
-            path.moveTo(r.left + k, r.top);
-            path.lineTo(r.right, r.top);
-            path.lineTo(r.right, r.bottom - k);
-            path.lineTo(r.right - k, r.bottom);
-            path.lineTo(r.left, r.bottom);
-            path.lineTo(r.left, r.top + k);
-            path.close();
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(fill);
-            c.drawPath(path, p);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(4);
-            p.setColor(edge);
-            c.drawPath(path, p);
-        }
-
-        @Override public void setAlpha(int a) { }
-        @Override public void setColorFilter(ColorFilter f) { }
-        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
-    }
-
-    static class Rain extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Random random = new Random();
         private float[] drop;
@@ -594,6 +546,7 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Hexagon logo: with a phone inside, or with a word like "!" or "OK". */
     static class Hex extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int color;
@@ -668,6 +621,7 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Round START SCAN button with a dial. */
     static class Start extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -725,4 +679,4 @@ public class MainActivity extends Activity {
             invalidate();
         }
     }
-                    }
+}
